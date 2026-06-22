@@ -1,0 +1,3 @@
+-- AlterEnum
+ALTER TYPE "InboxItemStatus" ADD VALUE 'REVISANDO';
+ALTER TYPE "InboxItemStatus" ADD VALUE 'ACCIONABLE';

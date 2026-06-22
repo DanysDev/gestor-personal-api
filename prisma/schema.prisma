@@ -1,0 +1,378 @@
+// Gestor personal - schema MVP
+// Modelo conceptual: docs/05-modelo-datos-conceptual.md
+// Entidades iniciales: docs/16-datos-prisma-postgresql.md
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum AreaKind {
+  PRODUCTIVIDAD
+  TRABAJO
+  SALUD
+  FINANZAS
+  CREATIVIDAD
+  APRENDIZAJE
+  OTRO
+}
+
+enum TaskStatus {
+  PENDIENTE
+  EN_PROGRESO
+  COMPLETADA
+  POSPUESTA
+}
+
+enum TaskPriority {
+  BAJA
+  MEDIA
+  ALTA
+  URGENTE
+}
+
+enum InboxItemStatus {
+  PENDIENTE
+  REVISANDO
+  ACCIONABLE
+  CONVERTIDO
+  ARCHIVADO
+}
+
+enum InboxItemType {
+  TASK
+  IDEA
+  EXPENSE
+  NOTE
+  REMINDER
+}
+
+enum GoalStatus {
+  ACTIVA
+  PAUSADA
+  COMPLETADA
+  ARCHIVADA
+}
+
+enum MilestoneStatus {
+  PENDIENTE
+  COMPLETADO
+}
+
+enum HabitFrequency {
+  DIARIO
+  SEMANAL
+}
+
+enum TransactionType {
+  INGRESO
+  GASTO
+}
+
+// ---------------------------------------------------------------------------
+// Usuario y perfil
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String
+  name         String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  profile           Profile?
+  areas             Area[]
+  tags              Tag[]
+  tasks             Task[]
+  inboxItems        InboxItem[]
+  goals             Goal[]
+  habits            Habit[]
+  financeAccounts   FinanceAccount[]
+  financeCategories FinanceCategory[]
+  transactions      Transaction[]
+
+  @@map("users")
+}
+
+model Profile {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @db.Uuid
+  displayName String?
+  avatarUrl   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+// ---------------------------------------------------------------------------
+// Areas de vida
+// ---------------------------------------------------------------------------
+
+model Area {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  name      String
+  kind      AreaKind @default(OTRO)
+  color     String?
+  icon      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks  Task[]
+  goals  Goal[]
+  habits Habit[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("areas")
+}
+
+// ---------------------------------------------------------------------------
+// Etiquetas
+// ---------------------------------------------------------------------------
+
+model Tag {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskTags  TaskTag[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("tags")
+}
+
+// ---------------------------------------------------------------------------
+// Tareas
+// ---------------------------------------------------------------------------
+
+model Task {
+  id          String       @id @default(uuid()) @db.Uuid
+  userId      String       @db.Uuid
+  areaId      String?      @db.Uuid
+  goalId      String?      @db.Uuid
+  title       String
+  description String?
+  status      TaskStatus   @default(PENDIENTE)
+  priority    TaskPriority @default(MEDIA)
+  dueDate     DateTime?
+  completedAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  archivedAt  DateTime?
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  area     Area?     @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  goal     Goal?     @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  taskTags TaskTag[]
+
+  @@index([userId])
+  @@index([userId, status])
+  @@index([userId, dueDate])
+  @@index([areaId])
+  @@map("tasks")
+}
+
+model TaskTag {
+  id      String @id @default(uuid()) @db.Uuid
+  taskId  String @db.Uuid
+  tagId   String @db.Uuid
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, tagId])
+  @@index([tagId])
+  @@map("task_tags")
+}
+
+// ---------------------------------------------------------------------------
+// Inbox (captura rapida sin clasificar)
+// ---------------------------------------------------------------------------
+
+model InboxItem {
+  id                  String          @id @default(uuid()) @db.Uuid
+  userId              String          @db.Uuid
+  content             String
+  suggestedType       InboxItemType?
+  status              InboxItemStatus @default(PENDIENTE)
+  convertedEntityType String?
+  convertedEntityId   String?         @db.Uuid
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  archivedAt          DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([userId, status])
+  @@map("inbox_items")
+}
+
+// ---------------------------------------------------------------------------
+// Metas y hitos
+// ---------------------------------------------------------------------------
+
+model Goal {
+  id          String     @id @default(uuid()) @db.Uuid
+  userId      String     @db.Uuid
+  areaId      String?    @db.Uuid
+  title       String
+  description String?
+  status      GoalStatus @default(ACTIVA)
+  targetDate  DateTime?
+  progress    Int        @default(0)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  archivedAt  DateTime?
+
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  area       Area?          @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  tasks      Task[]
+  milestones GoalMilestone[]
+  habits     Habit[]
+
+  @@index([userId])
+  @@index([userId, status])
+  @@index([areaId])
+  @@map("goals")
+}
+
+model GoalMilestone {
+  id          String           @id @default(uuid()) @db.Uuid
+  goalId      String           @db.Uuid
+  title       String
+  status      MilestoneStatus  @default(PENDIENTE)
+  targetDate  DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([goalId])
+  @@map("goal_milestones")
+}
+
+// ---------------------------------------------------------------------------
+// Habitos y registros de cumplimiento
+// ---------------------------------------------------------------------------
+
+model Habit {
+  id          String         @id @default(uuid()) @db.Uuid
+  userId      String         @db.Uuid
+  areaId      String?        @db.Uuid
+  goalId      String?        @db.Uuid
+  name        String
+  description String?
+  frequency   HabitFrequency @default(DIARIO)
+  targetCount Int            @default(1)
+  active      Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  archivedAt  DateTime?
+
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  area   Area?      @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  goal   Goal?      @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  logs   HabitLog[]
+
+  @@index([userId])
+  @@index([userId, active])
+  @@index([areaId])
+  @@index([goalId])
+  @@map("habits")
+}
+
+model HabitLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  habitId   String   @db.Uuid
+  date      DateTime @db.Date
+  value     Int      @default(1)
+  note      String?
+  createdAt DateTime @default(now())
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, date])
+  @@index([habitId])
+  @@index([habitId, date])
+  @@map("habit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Finanzas
+// ---------------------------------------------------------------------------
+
+model FinanceAccount {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  name       String
+  balance    Decimal   @default(0) @db.Decimal(12, 2)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  archivedAt DateTime?
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("finance_accounts")
+}
+
+model FinanceCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  name      String
+  budget    Decimal? @db.Decimal(12, 2)
+  color     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("finance_categories")
+}
+
+model Transaction {
+  id          String          @id @default(uuid()) @db.Uuid
+  userId      String          @db.Uuid
+  accountId   String?         @db.Uuid
+  categoryId  String?         @db.Uuid
+  type        TransactionType
+  amount      Decimal         @db.Decimal(12, 2)
+  description String
+  date        DateTime        @db.Date
+  note        String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account  FinanceAccount?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  category FinanceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([userId, date])
+  @@index([userId, type])
+  @@index([categoryId])
+  @@map("transactions")
+}
